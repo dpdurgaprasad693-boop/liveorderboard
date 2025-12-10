@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Live Order Board</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#94a3b8; --accent:#06b6d4; --success:#10b981; --warn:#f59e0b; --danger:#ef4444;
+      --glass: rgba(255,255,255,0.03);
+      --radius:12px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071025 0%, #041226 100%);color:#e6eef6}
+    header{display:flex;align-items:center;gap:16px;padding:18px 22px;border-bottom:1px solid rgba(255,255,255,0.03);background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent)}
+    header h1{font-size:18px;margin:0}
+    .container{display:flex;gap:18px;padding:18px;align-items:flex-start}
+
+    /* left panel: form + controls */
+    .side{width:360px;min-width:280px;background:var(--card);border-radius:var(--radius);padding:16px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .side h2{margin:0 0 8px 0;font-size:16px}
+    label{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px}
+    input[type=text], textarea, select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.02);color:inherit;font-size:14px}
+    textarea{min-height:80px;resize:vertical}
+    .row{display:flex;gap:8px}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:0;background:var(--accent);color:#002;cursor:pointer}
+    .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    .btn.danger{background:var(--danger);color:white}
+    .small{font-size:12px;padding:8px 10px}
+    .controls{display:flex;gap:8px;margin-top:12px}
+    .search{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);background:rgba(255,255,255,0.01);color:inherit}
+
+    /* board */
+    .board{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+    .col{background:var(--glass);padding:12px;border-radius:12px;min-height:320px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(255,255,255,0.03)}
+    .col h3{margin:0;font-size:13px;display:flex;justify-content:space-between;align-items:center}
+    .col .count{font-size:12px;color:var(--muted)}
+
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);cursor:grab}
+    .card:active{cursor:grabbing}
+    .card header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+    .customer{font-weight:600}
+    .meta{font-size:12px;color:var(--muted)}
+    .items{margin-top:8px;font-size:14px;color:#e6eef6}
+    .notes{margin-top:8px;font-size:13px;color:var(--muted);white-space:pre-wrap}
+    .card .actions{display:flex;gap:8px;margin-top:10px}
+    .pill{display:inline-block;padding:6px 8px;border-radius:999px;font-size:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03)}
+
+    footer{padding:10px 18px;color:var(--muted);font-size:13px}
+
+    /* drag over highlight */
+    .col.dragover{outline:3px dashed rgba(6,182,212,0.18)}
+
+    /* responsive */
+    @media (max-width:1000px){.container{flex-direction:column}.side{width:100%}.board{grid-template-columns:repeat(2,1fr)}}
+    @media (max-width:600px){.board{grid-template-columns:1fr}.side{order:2}}
+  </style>
+</head>
+<body>
+  <header>
+    <div style="width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700;color:#012">OB</div>
+    <div>
+      <h1>Live Order Board</h1>
+      <div style="font-size:12px;color:var(--muted)">Add orders, move them through statuses: New → Preparing → Ready → Collected</div>
+    </div>
+  </header>
+
+  <div class="container">
+    <aside class="side" aria-label="controls">
+      <h2>Add order</h2>
+      <div>
+        <label for="customer">Customer name</label>
+        <input id="customer" type="text" placeholder="e.g. Sam" />
+
+        <label for="items">Item summary</label>
+        <input id="items" type="text" placeholder="e.g. 2x Flat White, 1x Croissant" />
+
+        <label for="notes">Notes (optional)</label>
+        <textarea id="notes" placeholder="Extra hot, no sugar, gluten-free..." ></textarea>
+
+        <div class="controls">
+          <button class="btn" id="addBtn">Add Order</button>
+          <button class="btn secondary" id="clearAll">Clear all</button>
+        </div>
+      </div>
+
+      <h2 style="margin-top:18px">Quick actions</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn small" id="seed">Seed demo</button>
+        <button class="btn small secondary" id="export">Export JSON</button>
+        <button class="btn small secondary" id="importBtn">Import JSON</button>
+        <input id="importFile" type="file" accept="application/json" style="display:none" />
+      </div>
+
+      <h2 style="margin-top:18px">Search / Filter</h2>
+      <input id="search" class="search" placeholder="search name, items, or notes" />
+
+      <div style="margin-top:14px;font-size:13px;color:var(--muted)">
+        Tip: Drag cards between columns or use the arrow buttons on each card.
+      </div>
+    </aside>
+
+    <main class="board" id="board" aria-live="polite">
+      <section class="col" data-status="New" id="col-New">
+        <h3>New <span class="count" id="count-New">0</span></h3>
+      </section>
+      <section class="col" data-status="Preparing" id="col-Preparing">
+        <h3>Preparing <span class="count" id="count-Preparing">0</span></h3>
+      </section>
+      <section class="col" data-status="Ready" id="col-Ready">
+        <h3>Ready <span class="count" id="count-Ready">0</span></h3>
+      </section>
+      <section class="col" data-status="Collected" id="col-Collected">
+        <h3>Collected <span class="count" id="count-Collected">0</span></h3>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    Auto-saves to your browser. Timestamp is local time. Play nice with hot drinks ☕
+  </footer>
+
+  <script>
+    /* Simple Live Order Board
+       - Orders stored in localStorage under 'lob:orders'
+       - Each order: {id, customer, items, notes, status, createdAt}
+       - Supports add, move (drag/drop & buttons), export/import, search
+    */
+
+    (function(){
+      const STORAGE_KEY = 'lob:orders:v1';
+      const statuses = ['New','Preparing','Ready','Collected'];
+
+      // DOM
+      const addBtn = document.getElementById('addBtn');
+      const customerEl = document.getElementById('customer');
+      const itemsEl = document.getElementById('items');
+      const notesEl = document.getElementById('notes');
+      const board = document.getElementById('board');
+      const searchEl = document.getElementById('search');
+      const seedBtn = document.getElementById('seed');
+      const exportBtn = document.getElementById('export');
+      const importBtn = document.getElementById('importBtn');
+      const importFile = document.getElementById('importFile');
+      const clearAllBtn = document.getElementById('clearAll');
+
+      let orders = load();
+      let dragSrcId = null;
+
+      function uid(){return 'o_'+Math.random().toString(36).slice(2,9)}
+      function now(){return new Date().toISOString()}
+      function pretty(ts){const d=new Date(ts); return d.toLocaleString()} 
+
+      function load(){
+        try{const raw = localStorage.getItem(STORAGE_KEY); return raw?JSON.parse(raw):[] }catch(e){console.error(e);return[]}
+      }
+      function save(){localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));}
+
+      function createCard(order){
+        const el = document.createElement('article');
+        el.className='card';
+        el.draggable = true;
+        el.dataset.id = order.id;
+
+        el.innerHTML = `
+          <header>
+            <div>
+              <div class="customer">${escapeHtml(order.customer||'—')}</div>
+              <div class="meta">#${order.id} · <span class="pill">${escapeHtml(order.status)}</span></div>
+            </div>
+            <div class="meta">${pretty(order.createdAt)}</div>
+          </header>
+          <div class="items">${escapeHtml(order.items||'—')}</div>
+          ${order.notes?`<div class="notes">${escapeHtml(order.notes)}</div>`:''}
+          <div class="actions">
+            <button class="btn small" data-action="prev" title="Move back">◀</button>
+            <button class="btn small" data-action="next" title="Move forward">▶</button>
+            <button class="btn small secondary" data-action="edit" title="Edit">✎</button>
+            <button class="btn small danger" data-action="delete" title="Delete">✕</button>
+          </div>
+        `;
+
+        // event delegation for buttons
+        el.addEventListener('click', (e)=>{
+          const action = e.target.closest('button')?.dataset?.action;
+          if(!action) return;
+          const id = order.id;
+          if(action==='next') moveOrder(id, +1);
+          if(action==='prev') moveOrder(id, -1);
+          if(action==='delete') { if(confirm('Delete order '+id+'?')){ orders = orders.filter(o=>o.id!==id); save(); render(); } }
+          if(action==='edit') openEditor(id);
+        });
+
+        // drag events
+        el.addEventListener('dragstart', (e)=>{ dragSrcId = order.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', order.id); setTimeout(()=>el.style.opacity='0.6',0); });
+        el.addEventListener('dragend', ()=>{ dragSrcId=null; render(); });
+
+        return el;
+      }
+
+      function render(){
+        // clear columns
+        statuses.forEach(s=>{
+          const col = document.getElementById('col-'+s);
+          // remove all child nodes except header
+          Array.from(col.querySelectorAll('.card')).forEach(n=>n.remove());
+        });
+
+        // apply search filter
+        const q = (searchEl.value||'').trim().toLowerCase();
+        const filtered = orders.filter(o=>{
+          if(!q) return true;
+          return [o.customer,o.items,o.notes].join(' ').toLowerCase().includes(q);
+        });
+
+        // sort by createdAt ascending
+        filtered.sort((a,b)=> new Date(a.createdAt) - new Date(b.createdAt));
+
+        statuses.forEach(s=>{
+          const col = document.getElementById('col-'+s);
+          const list = filtered.filter(o=>o.status===s);
+          list.forEach(o=> col.appendChild(createCard(o)));
+          // update counts
+          const count = document.getElementById('count-'+s);
+          if(count) count.textContent = list.length;
+        });
+      }
+
+      function addOrder({customer,items,notes, status='New'}){
+        const order = {id: uid(), customer: customer||'—', items: items||'—', notes: notes||'', status, createdAt: now()};
+        orders.push(order); save(); render(); announce('Added order '+order.id);
+        return order;
+      }
+
+      function moveOrder(id, delta){
+        const o = orders.find(x=>x.id===id); if(!o) return;
+        const idx = statuses.indexOf(o.status); let n = idx+delta; if(n<0) n=0; if(n>statuses.length-1) n=statuses.length-1; o.status = statuses[n]; save(); render(); announce('Moved '+id+' to '+o.status);
+      }
+
+      function openEditor(id){
+        const o = orders.find(x=>x.id===id); if(!o) return;
+        const name = prompt('Customer name', o.customer); if(name===null) return;
+        const items = prompt('Item summary', o.items); if(items===null) return;
+        const notes = prompt('Notes', o.notes); if(notes===null) return;
+        o.customer = name; o.items = items; o.notes = notes; save(); render();
+      }
+
+      // keyboard accessible: Enter to add
+      addBtn.addEventListener('click', ()=>{
+        const customer = customerEl.value.trim(); const items = itemsEl.value.trim(); const notes = notesEl.value.trim();
+        if(!customer && !items){ alert('Please enter at least a customer name or items.'); return; }
+        addOrder({customer,items,notes}); customerEl.value=''; itemsEl.value=''; notesEl.value=''; customerEl.focus();
+      });
+
+      [customerEl, itemsEl, notesEl].forEach(i=> i.addEventListener('keydown', (e)=>{ if(e.key==='Enter' && e.ctrlKey) addBtn.click(); }));
+
+      // seed demo data
+      seedBtn.addEventListener('click', ()=>{
+        const demo = [
+          {customer:'Sam', items:'1x Flat White, 1x Blueberry Muffin', notes:'Extra hot, oat milk', status:'New'},
+          {customer:'Aisha', items:'2x Cappuccino', notes:'No sugar', status:'Preparing'},
+          {customer:'Liam', items:'1x Iced Latte', notes:'Large, almond milk', status:'Ready'}
+        ];
+        demo.forEach(d=> addOrder(d));
+      });
+
+      // export
+      exportBtn.addEventListener('click', ()=>{
+        const dataStr = JSON.stringify(orders, null, 2);
+        const blob = new Blob([dataStr], {type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download='orders.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      });
+
+     // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyBYJHm3_opg2pYZEC9c9U7QLJZrcaKiUns",
+  authDomain: "liveorderboard.firebaseapp.com",
+  projectId: "liveorderboard",
+  storageBucket: "liveorderboard.firebasestorage.app",
+  messagingSenderId: "289196253614",
+  appId: "1:289196253614:web:3d4b30b2d929ce1c84e83f"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+
+      clearAllBtn.addEventListener('click', ()=>{
+        if(confirm('Clear ALL orders from this browser?')){ orders = []; save(); render(); }
+      });
+
+      // search
+      searchEl.addEventListener('input', ()=> render());
+
+      // Drag & Drop on columns
+      document.querySelectorAll('.col').forEach(col=>{
+        col.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect='move'; col.classList.add('dragover'); });
+        col.addEventListener('dragleave', ()=> col.classList.remove('dragover'));
+        col.addEventListener('drop', (e)=>{
+          e.preventDefault(); col.classList.remove('dragover'); const id = e.dataTransfer.getData('text/plain') || dragSrcId; if(!id) return; const status = col.dataset.status; const o = orders.find(x=>x.id===id); if(!o) return; o.status = status; save(); render(); announce('Moved '+id+' to '+status);
+        });
+        // allow clicking on column header to move all there (optional)
+        col.querySelector('h3').addEventListener('dblclick', ()=>{
+          const s = col.dataset.status; if(confirm('Move ALL orders to '+s+'?')){ orders.forEach(o=>o.status = s); save(); render(); }
+        });
+      });
+
+      // announce (tiny ARIA live fallback)
+      function announce(msg){ try{ const el = document.getElementById('aria-live')||document.createElement('div'); el.id='aria-live'; el.setAttribute('aria-live','polite'); el.style.position='absolute'; el.style.left='-9999px'; el.textContent = msg; document.body.appendChild(el); setTimeout(()=>el.remove(),1500); }catch(e){}
+      }
+
+      // helper
+      function escapeHtml(s){ if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+      // initial render
+      render();
+
+      // expose for console debugging
+      window.LOB = {orders, addOrder, save, load, render};
+    })();
+  </script>
+</body>
+</html>
